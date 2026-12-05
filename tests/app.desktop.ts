@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import * as THREE from 'three';
+import { zipSync, strToU8 } from 'fflate';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 const require = createRequire(import.meta.url);
 
@@ -14,11 +15,13 @@ test('desktop: add native folder, recursive previews and camera controls, persis
   const stl = new STLExporter().parse(new THREE.Mesh(new THREE.TorusKnotGeometry(18,5,100,12))) as string;
   await fs.writeFile(path.join(models,'Nested parts','knot.stl'), stl);
   await fs.writeFile(path.join(models,'readme.txt'), 'Not a model');
+  await fs.writeFile(path.join(models,'hidden.zip'),zipSync({'parts/zip-only.stl':strToU8(stl)}));
   const env = { ...process.env, SPOOL_USER_DATA:path.join(temporary,'profile'), SPOOL_DATA_DIR:path.join(temporary,'library') };
   delete env.ELECTRON_RUN_AS_NODE;
   let app: ElectronApplication | undefined;
   async function launch() {
     app = await electron.launch({ executablePath:process.env.SPOOL_TEST_EXECUTABLE || require('electron'), args:[...(process.env.SPOOL_TEST_EXECUTABLE ? [] : ['.']), ...(process.env.SPOOL_TEST_NO_SANDBOX ? ['--no-sandbox'] : []), '--enable-unsafe-swiftshader'], env });
+    app.process().stderr?.on('data',data=>process.stderr.write(data));
     return app.firstWindow();
   }
   try {
@@ -30,6 +33,18 @@ test('desktop: add native folder, recursive previews and camera controls, persis
     await page.getByRole('button',{name:'Add your first folder',exact:true}).click();
     await page.getByRole('button',{name:'Choose a folder',exact:false}).click();
     await expect(page.getByRole('button',{name:'Open knot.stl',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Open hidden.zip',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Open zip-only.stl',exact:true})).toHaveCount(0);
+    await page.getByRole('checkbox',{name:'Enable background ZIP scanning'}).check();
+    await expect(page.getByRole('progressbar',{name:'ZIP scanning progress'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Open zip-only.stl',exact:true})).toBeVisible({timeout:15000});
+    await page.getByRole('button',{name:'Open zip-only.stl',exact:true}).click();
+    await expect(page.getByRole('toolbar',{name:'3D model controls'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Add archive to collection',exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Close model details'}).click();
+    await page.screenshot({path:'/tmp/spool-background-zip-scan.png'});
+    await page.getByRole('checkbox',{name:'Enable background ZIP scanning'}).uncheck();
+    await expect(page.getByRole('button',{name:'Open zip-only.stl',exact:true})).toHaveCount(0);
     await expect(page.locator('.rendered-thumbnail')).toBeVisible();
     await page.getByRole('button',{name:'Open knot.stl',exact:true}).click();
     await expect(page.getByRole('toolbar',{name:'3D model controls'})).toBeVisible();

@@ -43,7 +43,7 @@ To create distributable AppImage and tar.gz packages, run `npm run package`.
 
 ## Model folders
 
-Choose **Add folder** and select a folder with the system picker, or enter an absolute path. Spool remembers that folder and indexes STL, STEP/STP, 3MF, G-code, and ZIP files in its subfolders. It does not search your entire disk.
+Choose **Add folder** and select a folder with the system picker, or enter an absolute path. Spool remembers that folder and indexes STL, STEP/STP, 3MF, and G-code files in its subfolders. ZIP containers are hidden. It does not search your entire disk.
 
 - Search all added folders together, or select a single folder.
 - Files are previewed in place. Use **Add to collection** to make a catalog copy with editable metadata.
@@ -51,6 +51,12 @@ Choose **Add folder** and select a folder with the system picker, or enter an ab
 - Removing a folder removes only its reference. Originals and catalog copies stay intact.
 - Unavailable drives produce a clear error; reconnect the drive and rescan.
 - Symlinks, hidden directories, node_modules, and Spool's own data directory are skipped. Each folder scan is capped at 50,000 supported files and reports when the limit is reached.
+
+### Optional background ZIP scanning
+
+Enable **Look inside ZIP archives** in Model folders to discover models inside ZIPs without displaying the ZIP files themselves. This is off by default and the setting is remembered. A progress bar shows archives checked, models found, the current archive, and any warnings. You can stop or restart the scan at any time; it runs in a background worker while you browse.
+
+Archive models can be previewed directly. **Add archive to collection** imports their full original ZIP, preserving its other parts and provenance. Disabling ZIP scanning hides archive contents again. No files are extracted to your model folders or changed on disk. ZIPs over the existing file/expanded-size limits and malformed archives are skipped with warnings; nested ZIPs are not scanned.
 
 ## Model details
 

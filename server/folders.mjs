@@ -4,7 +4,7 @@ import { extension, isModel } from './catalog.mjs';
 
 // Only descend into roots the user added. Symlinks are skipped to avoid loops and
 // accidentally crossing into another disk or tree through a linked directory.
-export async function scanFolder(root, { limit = 50000, exclude = [] } = {}) {
+export async function scanFolder(root, { limit = 50000, exclude = [], archivesOnly = false } = {}) {
   const items = [], warnings = [];
   const pending = [root];
   let truncated = false;
@@ -21,7 +21,7 @@ export async function scanFolder(root, { limit = 50000, exclude = [] } = {}) {
       const filename = path.join(directory, entry.name);
       if (exclude.some(excluded => filename === excluded || filename.startsWith(excluded + path.sep))) continue;
       if (entry.isDirectory()) { pending.push(filename); continue; }
-      if (!entry.isFile() || (!isModel(entry.name) && extension(entry.name) !== 'zip')) continue;
+      if (!entry.isFile() || (archivesOnly ? extension(entry.name) !== 'zip' : !isModel(entry.name))) continue;
       try {
         const stat = await fs.stat(filename);
         items.push({ id: filename, name: entry.name, title: entry.name.replace(/\.[^.]+$/, '').replace(/[_-]/g, ' '), path: filename, relativePath: path.relative(root, filename), format: extension(entry.name), size: stat.size, added: stat.mtime.toISOString(), tags: [] });
@@ -59,6 +59,14 @@ export function createFolderLibrary(store, dataDirectory) {
     try {
       await fs.access(folder.path);
       const index = JSON.parse(await fs.readFile(path.join(indexDirectory, id + '.json'), 'utf8'));
+      // Migrate old indexes without showing ZIP containers or requiring a rescan.
+      const models = index.items.filter(item => isModel(item.name));
+      if (models.length !== index.items.length) {
+        index.items = models;
+        await fs.writeFile(path.join(indexDirectory, id + '.json'), JSON.stringify(index));
+        await store.updateFolder(id, { count:models.length });
+        folder.count = models.length;
+      }
       return { folder, ...index };
     } catch (error) {
       if (error.code === 'ENOENT') {
@@ -73,5 +81,13 @@ export function createFolderLibrary(store, dataDirectory) {
     const folder = await store.addFolder(filename);
     return rescan(folder.id);
   }
-  return { add, files, rescan };
+  async function list() {
+    return Promise.all((await store.read()).folders.map(async folder => {
+      try {
+        const index = JSON.parse(await fs.readFile(path.join(indexDirectory, folder.id + '.json'),'utf8'));
+        return { ...folder, count:index.items.filter(item=>isModel(item.name)).length };
+      } catch { return folder; }
+    }));
+  }
+  return { add, files, rescan, list };
 }
