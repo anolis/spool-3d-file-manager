@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 if (process.platform !== 'linux') throw new Error('This launcher installer currently supports Linux.');
@@ -10,10 +11,14 @@ const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = path.join(project, 'release/linux-unpacked');
 await fs.access(path.join(source,'spool')).catch(() => { throw new Error('Build the desktop app first with npm run desktop:dir.'); });
 const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(),'.local/share');
-const destination = path.join(dataHome,'spool-desktop/app');
+const {version} = JSON.parse(await fs.readFile(path.join(project,'package.json'),'utf8'));
+const archiveHash=createHash('sha256').update(await fs.readFile(path.join(source,'resources/app.asar'))).digest('hex').slice(0,12);
+// Keep running versions intact: Electron may still read their archive and worker files.
+const destination = path.join(dataHome,'spool-desktop',`app-${version}-${archiveHash}`);
 // The app's profile and model library live in Electron userData, outside this folder.
-await fs.mkdir(destination,{recursive:true});
-await fs.cp(source,destination,{recursive:true,force:true});
+let installed=false;
+try {await fs.access(path.join(destination,'spool'));installed=createHash('sha256').update(await fs.readFile(path.join(destination,'resources/app.asar'))).digest('hex').startsWith(archiveHash);}catch{/* Install a new build below. */}
+if(!installed){await fs.mkdir(destination,{recursive:true});await fs.cp(source,destination,{recursive:true,force:true});}
 const executable = path.join(destination,'spool');
 await fs.chmod(executable,0o755);
 const launcherDirectory = path.join(dataHome,'applications');

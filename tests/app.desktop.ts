@@ -95,8 +95,21 @@ test('desktop: add native folder, recursive previews and camera controls, persis
     await fs.writeFile(path.join(models,'new-part.stl'),stl);
     const second = await launch();
     await expect(second.getByRole('button',{name:'Open knot.stl',exact:true})).toBeVisible();
+    // A fresh app process must display persisted thumbnails without reading the model.
+    await expect(second.locator('.rendered-thumbnail')).toBeVisible();
+    let modelReads=0;
+    second.on('request',request=>{if(new URL(request.url()).pathname==='/api/local-file')modelReads++;});
+    await second.reload();
+    await expect(second.locator('.rendered-thumbnail')).toBeVisible();
+    expect(modelReads).toBe(0);
     await second.getByRole('button',{name:'Rescan folders',exact:true}).click();
     await expect(second.getByRole('button',{name:'Open new-part.stl',exact:true})).toBeVisible();
+    await expect.poll(()=>modelReads).toBeGreaterThan(0);
+    const readsBeforeChange=modelReads;
+    const changedAt=new Date(Date.now()+2000);
+    await fs.utimes(path.join(models,'Nested parts','knot.stl'),changedAt,changedAt);
+    await second.getByRole('button',{name:'Rescan folders',exact:true}).click();
+    await expect.poll(()=>modelReads).toBeGreaterThan(readsBeforeChange);
     second.on('dialog',d=>d.accept());
     await second.getByRole('button',{name:'Remove folder Printer models',exact:true}).click();
     await expect(second.getByRole('heading',{name:'Start with your 3D file folders.'})).toBeVisible();

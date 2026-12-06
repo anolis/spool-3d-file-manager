@@ -70,6 +70,10 @@ Click a file to open its detail view. Visible controls let you:
 
 STL and 3MF load as geometry; STEP/STP is converted locally using OpenCascade in a worker; G-code shows basic toolpaths. Source URLs, tags, notes, favorites, and printed status are editable for cataloged files. ZIP imports preserve the original archive and each model's relative path, with best-effort source-link detection from README/text/URL files.
 
+### Cached thumbnails
+
+Generated model thumbnails are saved in the app's local storage and reused across restarts, including thumbnails for models inside ZIP archives. A file's path, modification time, and size identify its preview; changed files get fresh thumbnails after rescanning. Opening an interactive detail view still loads the model for pan/tilt/zoom. The disk cache is separate from catalog backups and can be rebuilt if removed.
+
 ## Actual combined search
 
 Discover returns model cards **inside Spool**:

@@ -12,7 +12,7 @@ let thumbnailQueue = Promise.resolve();
 
 interface StepMesh { attributes: { position: { array: number[] }; normal?: { array: number[] } }; index: { array: number[] }; color?: number[] }
 export default function Viewer({ item, compact = false }: { item: Model; compact?: boolean }) {
-  const previewKey = `${item.id}:${item.added}:${item.size}`;
+  const previewKey = `render-v1:${item.id}:${item.added}:${item.size}`;
   const host = useRef<HTMLDivElement>(null);
   const reset = useRef<() => void>(() => {});
   const wireToggle = useRef<(value: boolean) => void>(() => {});
@@ -45,6 +45,18 @@ export default function Viewer({ item, compact = false }: { item: Model; compact
       }
     });
     async function load() {
+      // Disk hits skip model loading, STEP conversion, ZIP extraction and WebGL entirely.
+      if(compact){
+        try{
+          const cached=await fetch(`/api/thumbnails?key=${encodeURIComponent(previewKey)}`,{signal:controller.signal});
+          if(cached.ok){
+            const blob=await cached.blob();
+            const cachedUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Cached preview could not be read.'));reader.readAsDataURL(blob);});
+            if(!stopped){if(thumbnails.size>=120)thumbnails.delete(thumbnails.keys().next().value!);thumbnails.set(previewKey,cachedUrl);setThumbnail(cachedUrl);setStatus('');}
+            return;
+          }
+        }catch{/* A missing/unavailable disk cache must not prevent a fresh preview. */}
+      }
       let release: (() => void) | undefined;
       if (compact) {
         const previous = thumbnailQueue;
@@ -141,6 +153,8 @@ export default function Viewer({ item, compact = false }: { item: Model; compact
           thumbnails.set(previewKey, thumbnailUrl); setThumbnail(thumbnailUrl);
           controls.dispose(); disposeScene(); renderer.dispose(); renderer.forceContextLoss();
           element.removeChild(renderer.domElement); renderer = undefined;
+          const payload=Uint8Array.from(atob(thumbnailUrl.split(',')[1]),character=>character.charCodeAt(0));
+          try{await fetch(`/api/thumbnails?key=${encodeURIComponent(previewKey)}`,{method:'PUT',body:payload});}catch{/* Keep the generated preview usable when the cache cannot be saved. */}
           return;
         }
         observer = new ResizeObserver(() => {

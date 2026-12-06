@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { createCatalog, MAX_FILE, isModel, extension } from './catalog.mjs';
 import { createFolderLibrary } from './folders.mjs';
 import { createZipScanner, extractZipModel } from './zip-scanner.mjs';
+import {createThumbnailCache} from './thumbnails.mjs';
 import { providerStatus, searchProviders } from './providers.mjs';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -27,11 +28,20 @@ async function body(request, limit = MAX_FILE) {
 // private protocol; only the optional development adapter uses HTTP.
 export function createService({ dataDirectory = process.env.SPOOL_DATA_DIR || path.resolve('.local-data'), home = os.homedir() } = {}) {
   const store = createCatalog(dataDirectory);
+  const thumbnails=createThumbnailCache(dataDirectory);
   const folders = createFolderLibrary(store, dataDirectory);
   const zips = createZipScanner(store,dataDirectory);
   return async request => {
     const url = new URL(request.url), route = url.pathname, method = request.method;
     try {
+      if(route==='/api/thumbnails'){
+        const key=url.searchParams.get('key');
+        if(method==='GET'){
+          const image=await thumbnails.get(key);
+          return image ? new Response(image,{headers:{'Content-Type':'image/webp','Cache-Control':'no-store'}}) : new Response(null,{status:404});
+        }
+        if(method==='PUT'){await thumbnails.put(key,await body(request,2*1024*1024));return json({ok:true});}
+      }
       if (route === '/api/info' && method === 'GET') return json({ home, dataDirectory, providers: providerStatus() });
       if (route === '/api/catalog' && method === 'GET') return json(await store.read());
       if (route === '/api/zip-scan' && method === 'GET') return json(await zips.status());
