@@ -11,7 +11,9 @@ export function createApi(options = {}) {
       res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Only the local app can access these files.' })); return;
     }
     try {
-      const options = { method: req.method, headers: req.headers };
+      const controller=new AbortController();
+      res.once('close',()=>{if(!res.writableEnded)controller.abort();});
+      const options = { method: req.method, headers: req.headers, signal:controller.signal };
       if (!['GET','HEAD'].includes(req.method)) { options.body = Readable.toWeb(req); options.duplex = 'half'; }
       const response = await service(new Request(`http://${host}${req.url}`, options));
       res.writeHead(response.status, Object.fromEntries(response.headers));

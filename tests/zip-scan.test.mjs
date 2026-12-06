@@ -52,3 +52,12 @@ test('scan warnings do not stop other archives; enabled preference persists and 
  await new Promise(resolve=>setTimeout(resolve,50));assert.equal((await call('/api/zip-scan')).data.phase,'cancelled');
  await call('/api/zip-scan','PATCH',{enabled:false});reopen();assert.equal((await call('/api/zip-scan')).data.enabled,false);
 });
+
+test('cancelling a viewport preview also stops its archive extraction worker',async()=>{
+ const {extractZipModel}=await import('../server/zip-scanner.mjs');
+ const alreadyCancelled=new AbortController();alreadyCancelled.abort();
+ await assert.rejects(extractZipModel('/missing.zip','part.stl',{signal:alreadyCancelled.signal}),{name:'AbortError'});
+ const pending=new AbortController();
+ const extraction=extractZipModel('/missing.zip','part.stl',{signal:pending.signal});
+ pending.abort();await assert.rejects(extraction,{name:'AbortError'});
+});

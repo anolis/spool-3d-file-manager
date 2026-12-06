@@ -228,11 +228,28 @@ function ScanIcon() { return <FileBox size={21}/>; }
 function NavButton({ icon, active, onClick, count, children }: { icon: React.ReactNode; active: boolean; onClick: () => void; count?: number; children: React.ReactNode }) { return <button aria-label={typeof children === 'string' ? children : Array.isArray(children) ? children.filter(c => typeof c === 'string').join('') : undefined} className={`nav-button ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{children}</span>{count !== undefined && <small>{count}</small>}</button>; }
 function ModelCard({ item, list, local, onOpen, onFavorite, onAdd, busy }: { item: Model; list: boolean; local: boolean; onOpen: () => void; onFavorite: () => void; onAdd: () => void; busy: boolean }) {
   const ref = useRef<HTMLElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => { const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { setVisible(true); observer.disconnect(); } }, { rootMargin: '80px' }); if (ref.current) observer.observe(ref.current); return () => observer.disconnect(); }, []);
+  const [seen, setSeen] = useState(false);
+  const [previewPriority, setPreviewPriority] = useState(0);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () => {
+      const rect = element.getBoundingClientRect();
+      const inViewport = rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth;
+      const nearby = rect.bottom > -160 && rect.top < window.innerHeight+160 && rect.right > 0 && rect.left < window.innerWidth;
+      const priority = document.hidden ? 0 : inViewport ? 2 : nearby ? 1 : 0;
+      setPreviewPriority(priority);
+      if (priority) setSeen(true);
+    };
+    const viewport = new IntersectionObserver(update);
+    const prefetch = new IntersectionObserver(update, {rootMargin:'160px 0px'});
+    viewport.observe(element); prefetch.observe(element); update();
+    document.addEventListener('visibilitychange', update);
+    return () => { viewport.disconnect(); prefetch.disconnect(); document.removeEventListener('visibilitychange', update); };
+  }, []);
   return <article ref={ref} className={`model-card ${item.directory ? 'folder-card' : ''}`}>
     <button className="model-preview" onClick={onOpen} aria-label={`Open ${item.name}`}>
-      {item.directory ? <div className="folder-art"><Folder size={65} strokeWidth={1}/></div> : list ? (item.format === 'zip' ? <Archive size={25}/> : <FileBox size={25}/>) : visible ? <Viewer item={item} compact/> : <div className="thumbnail-placeholder"><Box size={40}/></div>}
+      {item.directory ? <div className="folder-art"><Folder size={65} strokeWidth={1}/></div> : list ? (item.format === 'zip' ? <Archive size={25}/> : <FileBox size={25}/>) : seen ? <Viewer item={item} compact priority={previewPriority}/> : <div className="thumbnail-placeholder"><Box size={40}/></div>}
       {!list && !item.directory && <><span className={`format-badge format-${item.format}`}>{formatLabel(item.format)}</span>{item.printed && <span className="printed-badge"><Check size={12}/> Printed</span>}<span className="preview-hint">{item.format === 'zip' ? 'Inspect archive' : 'View model'} <ArrowRight size={13}/></span></>}
     </button>
     <div className="model-info"><button onClick={onOpen} className="model-title" title={item.name}>{item.directory ? item.name : item.title}</button><p>{item.directory ? 'Folder' : <>{sizeLabel(item.size)}<span>·</span>{item.archiveName ? <><Archive size={12}/><span className="archive-title">{item.archiveName}</span></> : item.source ? sourceName(item.source) : item.relativePath || 'Local file'}</>}</p>{!list && !!item.tags.length && <div className="tag-list">{item.tags.slice(0,3).map(t => <span key={t}>{t}</span>)}</div>}</div>

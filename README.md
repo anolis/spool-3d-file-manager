@@ -72,6 +72,8 @@ STL and 3MF load as geometry; STEP/STP is converted locally using OpenCascade in
 
 ### Cached thumbnails
 
+Thumbnail generation follows the viewport: visible cards take priority over nearby prefetch work, and scrolling away cancels pending or active offscreen work. Newly visible cards can interrupt a lower-priority prefetch preview.
+
 Generated model thumbnails are saved in the app's local storage and reused across restarts, including thumbnails for models inside ZIP archives. A file's path, modification time, and size identify its preview; changed files get fresh thumbnails after rescanning. Opening an interactive detail view still loads the model for pan/tilt/zoom. The disk cache is separate from catalog backups and can be rebuilt if removed.
 
 ## Actual combined search

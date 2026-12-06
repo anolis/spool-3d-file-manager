@@ -67,7 +67,7 @@ export function createService({ dataDirectory = process.env.SPOOL_DATA_DIR || pa
         const filename = path.resolve(url.searchParams.get('path') || '');
         if (!isModel(filename) && extension(filename) !== 'zip') throw new Error('Unsupported preview format.');
         const entry=url.searchParams.get('entry');
-        if(entry){if(extension(filename)!=='zip'||!isModel(entry))throw new Error('Unsupported archive model.');return new Response(await extractZipModel(filename,entry),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
+        if(entry){if(extension(filename)!=='zip'||!isModel(entry))throw new Error('Unsupported archive model.');return new Response(await extractZipModel(filename,entry,{signal:request.signal}),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
         const stat = await fs.stat(filename);
         if (!stat.isFile() || stat.size > MAX_FILE) throw new Error('Preview is limited to files smaller than 300 MB.');
         return new Response(Readable.toWeb(createReadStream(filename)), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(stat.size), 'Cache-Control': 'no-store' } });

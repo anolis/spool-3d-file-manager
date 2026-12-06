@@ -2,14 +2,22 @@ import { Worker } from 'node:worker_threads';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 const workerUrl = new URL('./zip-worker.mjs',import.meta.url);
-export function extractZipModel(filename,entry) {
+export function extractZipModel(filename,entry,{signal}={}) {
   return new Promise((resolve,reject)=>{
-    const worker = new Worker(workerUrl,{workerData:{mode:'extract',filename,entry}});
-    const timer = setTimeout(()=>{void worker.terminate();reject(new Error('Archive preview timed out.'));},30000);
-    const finish = () => { clearTimeout(timer);void worker.terminate(); };
-    worker.once('message',message=>{finish();message.error?reject(new Error(message.error)):resolve(message.bytes);});
-    worker.once('error',error=>{finish();reject(error);});
-    worker.once('exit',code=>{clearTimeout(timer);if(code!==0)reject(new Error('Archive preview stopped.'));});
+    if(signal?.aborted){reject(signal.reason||new DOMException('Preview cancelled.','AbortError'));return;}
+    const worker=new Worker(workerUrl,{workerData:{mode:'extract',filename,entry}});
+    let settled=false;
+    const finish=(error,bytes)=>{
+      if(settled)return;settled=true;clearTimeout(timer);
+      signal?.removeEventListener('abort',abort);void worker.terminate();
+      error?reject(error):resolve(bytes);
+    };
+    const abort=()=>finish(signal.reason||new DOMException('Preview cancelled.','AbortError'));
+    const timer=setTimeout(()=>finish(new Error('Archive preview timed out.')),30000);
+    signal?.addEventListener('abort',abort,{once:true});
+    worker.once('message',message=>finish(message.error?new Error(message.error):undefined,message.bytes));
+    worker.once('error',error=>finish(error));
+    worker.once('exit',()=>{if(!settled)finish(new Error('Archive preview stopped.'));});
   });
 }
 export function createZipScanner(store,dataDirectory) {

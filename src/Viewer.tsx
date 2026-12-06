@@ -5,17 +5,21 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { GCodeLoader } from 'three/addons/loaders/GCodeLoader.js';
 import { Box, LoaderCircle, RotateCcw, ScanLine, Move, Orbit, ZoomIn, ZoomOut } from 'lucide-react';
+import { thumbnailQueue } from './preview-queue.mjs';
 import { type Model, fileUrl } from './types';
 
 const thumbnails = new Map<string, string>();
-let thumbnailQueue = Promise.resolve();
 
 interface StepMesh { attributes: { position: { array: number[] }; normal?: { array: number[] } }; index: { array: number[] }; color?: number[] }
-export default function Viewer({ item, compact = false }: { item: Model; compact?: boolean }) {
+export default function Viewer({ item, compact = false, priority = 2 }: { item: Model; compact?: boolean; priority?: number }) {
   const previewKey = `render-v1:${item.id}:${item.added}:${item.size}`;
+  const priorityRef = useRef(priority);
+  priorityRef.current = priority;
+  const enabled = !compact || priority > 0;
   const host = useRef<HTMLDivElement>(null);
   const reset = useRef<() => void>(() => {});
   const wireToggle = useRef<(value: boolean) => void>(() => {});
+  const [attempt, setAttempt] = useState(0);
   const [wire, setWire] = useState(false);
   const [mode, setMode] = useState<'orbit' | 'pan'>('orbit');
   const modeChange = useRef<(mode: 'orbit' | 'pan') => void>(() => {});
@@ -24,9 +28,11 @@ export default function Viewer({ item, compact = false }: { item: Model; compact
   const [status, setStatus] = useState('Loading preview…');
   const [error, setError] = useState('');
   const [dimensions, setDimensions] = useState('');
+  useEffect(() => { if (compact) thumbnailQueue.refresh(); }, [priority, compact]);
   useEffect(() => {
     if (!host.current || item.format === 'zip') return;
     if (compact && thumbnails.has(previewKey)) { setThumbnail(thumbnails.get(previewKey)!); return; }
+    if (!enabled) return;
     setThumbnail('');
     const element = host.current;
     let stopped = false, frame = 0, worker: Worker | undefined;
@@ -58,12 +64,8 @@ export default function Viewer({ item, compact = false }: { item: Model; compact
         }catch{/* A missing/unavailable disk cache must not prevent a fresh preview. */}
       }
       let release: (() => void) | undefined;
-      if (compact) {
-        const previous = thumbnailQueue;
-        thumbnailQueue = new Promise<void>(resolve => { release = resolve; });
-        await previous;
-      }
       try {
+        if (compact) release = await thumbnailQueue.acquire({getPriority:() => priorityRef.current, signal:controller.signal, onPreempt:() => setAttempt(value => value+1)});
         if (stopped) return;
         renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, compact ? 1.5 : 2));
@@ -153,6 +155,8 @@ export default function Viewer({ item, compact = false }: { item: Model; compact
           thumbnails.set(previewKey, thumbnailUrl); setThumbnail(thumbnailUrl);
           controls.dispose(); disposeScene(); renderer.dispose(); renderer.forceContextLoss();
           element.removeChild(renderer.domElement); renderer = undefined;
+          // Saving the finished image must not hold up the next visible model.
+          release?.(); release = undefined;
           const payload=Uint8Array.from(atob(thumbnailUrl.split(',')[1]),character=>character.charCodeAt(0));
           try{await fetch(`/api/thumbnails?key=${encodeURIComponent(previewKey)}`,{method:'PUT',body:payload});}catch{/* Keep the generated preview usable when the cache cannot be saved. */}
           return;
@@ -171,7 +175,7 @@ export default function Viewer({ item, compact = false }: { item: Model; compact
       disposeScene();
       renderer?.dispose(); renderer?.forceContextLoss(); if (renderer?.domElement.parentNode === element) element.removeChild(renderer.domElement);
     };
-  }, [item.id, item.format, item.added, item.size, compact]);
+  }, [item.id, item.format, item.added, item.size, compact, enabled, attempt]);
   if (item.format === 'zip') return <div className="archive-art"><Box size={66} strokeWidth={1}/><span>ZIP ARCHIVE</span><p>Add to collection to inspect its models</p></div>;
   return <div className={`viewer ${compact ? 'compact' : ''}`}>
     <div className="canvas-host" ref={host}/>{thumbnail && compact && <img className="rendered-thumbnail" src={thumbnail} alt="3D model preview"/>}
